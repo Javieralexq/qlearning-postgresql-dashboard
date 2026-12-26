@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Q-Learning HTML + PostgreSQL</title>
+  <title>Q-Learning — Simulador Interactivo</title>
   <style>
     body { font-family: 'Segoe UI', sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 20px; }
     h1, h2 { margin-top: 0; color: #38bdf8; }
@@ -31,7 +31,7 @@
 <body>
   <div class="grid">
     <div class="card full">
-      <h1>Frontend HTML — Q-Learning conectado a PostgreSQL</h1>
+      <h1>Simulador Q-Learning (Figura 11.2)</h1>
       <div class="controls">
         <label>Episodios <input type="number" id="episodios" value="100" min="1" max="5000" /></label>
         <label>Alpha <input type="number" id="alpha" value="0.5" step="0.05" min="0.01" max="1" /></label>
@@ -40,11 +40,11 @@
         <label>Q Inicial <input type="number" id="qInit" value="0" step="1" /></label>
       </div>
       <div class="btns">
-        <button onclick="entrenar()">Entrenar en PostgreSQL</button>
-        <button class="sync" onclick="cargarDatos()">Recargar desde PostgreSQL</button>
+        <button onclick="entrenar()">Entrenar Q-Learning</button>
+        <button class="sync" onclick="cargarDatos()">Recargar</button>
         <button class="sec" onclick="reiniciarQ()">Reiniciar Tabla Q</button>
         <button class="sec" onclick="restaurarLibro()">Restaurar Libro</button>
-        <span id="status" class="status">Conectando...</span>
+        <span id="status" class="status">Iniciando...</span>
       </div>
       <div id="rutaBox" class="ruta">Cargando ruta óptima...</div>
     </div>
@@ -55,7 +55,7 @@
     </div>
 
     <div class="card">
-      <h2>1. Tabla `entorno` (PostgreSQL)</h2>
+      <h2>1. Tabla `entorno` (Editable)</h2>
       <table>
         <thead><tr><th>Estado</th><th>Acción</th><th>Estado Sig.</th><th>Recompensa</th></tr></thead>
         <tbody id="tablaEntorno"></tbody>
@@ -63,7 +63,7 @@
     </div>
 
     <div class="card">
-      <h2>2. Tabla `q_table` (PostgreSQL)</h2>
+      <h2>2. Tabla `q_table` (Valores Q)</h2>
       <table>
         <thead><tr><th>Estado</th><th>Acción</th><th>Valor Q(s,a)</th><th>¿Óptima?</th></tr></thead>
         <tbody id="tablaQ"></tbody>
@@ -78,6 +78,22 @@
       S3: { x: 560, y: 65 },  S4: { x: 700, y: 185 }
     };
 
+    const DATOS_LIBRO = [
+      { estado: 'S0', accion: 'a', sig: 'S1', r: 2 },
+      { estado: 'S0', accion: 'b', sig: 'S2', r: -3 },
+      { estado: 'S1', accion: 'b', sig: 'S3', r: -1 },
+      { estado: 'S2', accion: 'a', sig: 'S1', r: 6 },
+      { estado: 'S2', accion: 'b', sig: 'S4', r: 10 },
+      { estado: 'S3', accion: 'a', sig: 'S1', r: -3 },
+      { estado: 'S3', accion: 'b', sig: 'S4', r: 6 }
+    ];
+
+    let modoLocal = false;
+    let estadoLocal = {
+      entorno: DATOS_LIBRO.map(x => ({ ...x })),
+      q_table: DATOS_LIBRO.map(x => ({ estado: x.estado, accion: x.accion, valor_q: 0 }))
+    };
+
     function setStatus(msg, esError = false) {
       statusEl.style.color = esError ? '#f87171' : '#34d399';
       statusEl.textContent = msg;
@@ -87,8 +103,39 @@
       const opts = { method, headers: { 'Content-Type': 'application/json' } };
       if (body) opts.body = JSON.stringify(body);
       const res = await fetch(url, opts);
-      if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return await res.json();
+    }
+
+    function entrenarLocal(episodios, alpha, gamma, epsilon) {
+      const qMap = {};
+      estadoLocal.q_table.forEach(r => { qMap[`${r.estado}_${r.accion}`] = r.valor_q; });
+
+      for (let ep = 0; ep < episodios; ep++) {
+        let est = 'S0', pasos = 0;
+        while (est !== 'S4' && pasos < 100) {
+          const ops = estadoLocal.entorno.filter(e => e.estado === est);
+          if (!ops.length) break;
+          let elegida;
+          if (Math.random() < epsilon) {
+            elegida = ops[Math.floor(Math.random() * ops.length)];
+          } else {
+            let maxV = -Infinity;
+            ops.forEach(op => {
+              const v = qMap[`${op.estado}_${op.accion}`];
+              if (v > maxV) { maxV = v; elegida = op; }
+            });
+          }
+          const sigOps = estadoLocal.entorno.filter(e => e.estado === elegida.sig);
+          const maxQSig = sigOps.length ? Math.max(...sigOps.map(op => qMap[`${op.estado}_${op.accion}`])) : 0;
+          const k = `${elegida.estado}_${elegida.accion}`;
+          qMap[k] = (1 - alpha) * qMap[k] + alpha * (elegida.r + gamma * maxQSig);
+          est = elegida.sig;
+          pasos++;
+        }
+      }
+      estadoLocal.q_table.forEach(r => { r.valor_q = qMap[`${r.estado}_${r.accion}`]; });
+      return estadoLocal;
     }
 
     function renderTodo(data) {
@@ -131,7 +178,6 @@
         tbodyQ.appendChild(tr);
       });
 
-      // Ruta óptima
       const trans = {};
       data.entorno.forEach(e => { trans[`${e.estado}_${e.accion}`] = e; });
       let est = 'S0', ruta = ['S0'], total = 0, vis = new Set();
@@ -147,7 +193,6 @@
         ? `Ruta óptima actual (π*): ${ruta.join(' ')} | Recompensa total: ${total}`
         : `Ruta actual (sin llegar a S4): ${ruta.join(' ')}`;
 
-      // Grafo SVG
       let html = `<defs>
         <marker id="ag" viewBox="0 0 10 10" refX="26" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/></marker>
         <marker id="av" viewBox="0 0 10 10" refX="26" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399"/></marker>
@@ -179,35 +224,76 @@
     }
 
     async function cargarDatos() {
-      try { setStatus('Leyendo PostgreSQL...'); renderTodo(await api('/api/datos')); setStatus('Sincronizado con PostgreSQL'); }
-      catch (e) { setStatus('Error: ' + e.message, true); }
+      try {
+        const data = await api('/api/datos');
+        modoLocal = false;
+        renderTodo(data);
+        setStatus('Conectado en vivo a PostgreSQL');
+      } catch {
+        modoLocal = true;
+        renderTodo(estadoLocal);
+        setStatus('Modo Web (GitHub Pages / sin PostgreSQL)');
+      }
     }
+
     async function guardarCambio(estado, accion, estado_siguiente, recompensa) {
+      const rVal = parseFloat(recompensa) || 0;
+      if (modoLocal) {
+        const fila = estadoLocal.entorno.find(e => e.estado === estado && e.accion === accion);
+        if (fila) { fila.sig = estado_siguiente; fila.r = rVal; }
+        renderTodo(estadoLocal);
+        setStatus(`Actualizado en navegador: ${estado} -> ${accion} (${rVal})`);
+        return;
+      }
       try {
-        setStatus('Guardando...');
-        renderTodo(await api('/api/entorno', 'POST', { estado, accion, estado_siguiente, recompensa: parseFloat(recompensa) || 0 }));
-        setStatus(`Guardado: ${estado} -> ${accion} (${recompensa})`);
+        renderTodo(await api('/api/entorno', 'POST', { estado, accion, estado_siguiente, recompensa: rVal }));
+        setStatus(`Guardado en PostgreSQL: ${estado} -> ${accion} (${rVal})`);
       } catch (e) { setStatus('Error: ' + e.message, true); }
     }
+
     async function entrenar() {
+      const ep = parseInt(document.getElementById('episodios').value) || 100;
+      const a = Math.min(1, Math.max(0.01, parseFloat(document.getElementById('alpha').value) || 0.5));
+      const g = Math.min(1, Math.max(0, parseFloat(document.getElementById('gamma').value) || 1.0));
+      const e = Math.min(1, Math.max(0, parseFloat(document.getElementById('epsilon').value) || 0.3));
+
+      if (modoLocal) {
+        renderTodo(entrenarLocal(ep, a, g, e));
+        setStatus('Entrenamiento completado (Modo Web)');
+        return;
+      }
       try {
-        setStatus('Entrenando...');
-        renderTodo(await api('/api/entrenar', 'POST', {
-          episodios: parseInt(document.getElementById('episodios').value) || 100,
-          alpha: parseFloat(document.getElementById('alpha').value),
-          gamma: parseFloat(document.getElementById('gamma').value),
-          epsilon: parseFloat(document.getElementById('epsilon').value)
-        }));
-        setStatus('Entrenamiento completado');
-      } catch (e) { setStatus('Error: ' + e.message, true); }
+        renderTodo(await api('/api/entrenar', 'POST', { episodios: ep, alpha: a, gamma: g, epsilon: e }));
+        setStatus('Entrenamiento completado en PostgreSQL');
+      } catch (err) { setStatus('Error: ' + err.message, true); }
     }
+
     async function reiniciarQ() {
-      try { setStatus('Reiniciando...'); renderTodo(await api('/api/reiniciar', 'POST', { q_init: parseFloat(document.getElementById('qInit').value) || 0 })); setStatus('Tabla Q reiniciada'); }
-      catch (e) { setStatus('Error: ' + e.message, true); }
+      const q0 = parseFloat(document.getElementById('qInit').value) || 0;
+      if (modoLocal) {
+        estadoLocal.q_table.forEach(r => { r.valor_q = q0; });
+        renderTodo(estadoLocal);
+        setStatus('Tabla Q reiniciada (Modo Web)');
+        return;
+      }
+      try {
+        renderTodo(await api('/api/reiniciar', 'POST', { q_init: q0 }));
+        setStatus('Tabla Q reiniciada en PostgreSQL');
+      } catch (err) { setStatus('Error: ' + err.message, true); }
     }
+
     async function restaurarLibro() {
-      try { setStatus('Restaurando...'); renderTodo(await api('/api/restaurar', 'POST')); setStatus('Datos del libro restaurados'); }
-      catch (e) { setStatus('Error: ' + e.message, true); }
+      if (modoLocal) {
+        estadoLocal.entorno = DATOS_LIBRO.map(x => ({ ...x }));
+        estadoLocal.q_table = DATOS_LIBRO.map(x => ({ estado: x.estado, accion: x.accion, valor_q: 0 }));
+        renderTodo(estadoLocal);
+        setStatus('Datos del libro restaurados (Modo Web)');
+        return;
+      }
+      try {
+        renderTodo(await api('/api/restaurar', 'POST'));
+        setStatus('Datos del libro restaurados en PostgreSQL');
+      } catch (err) { setStatus('Error: ' + err.message, true); }
     }
 
     cargarDatos();
