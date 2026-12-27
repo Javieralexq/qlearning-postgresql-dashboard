@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Q-Learning SOC — Simulador Interactivo</title>
+  <title>Q-Learning — Casos Prácticos (SOC / IT-OT / Libro)</title>
   <style>
     body { font-family: 'Segoe UI', sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 20px; }
     h1, h2 { margin-top: 0; color: #38bdf8; }
@@ -17,11 +17,7 @@
     button { background: #0284c7; color: white; border: none; padding: 8px 14px; border-radius: 6px; cursor: pointer; font-weight: 600; }
     button:hover { background: #0369a1; }
     button.sync { background: #059669; }
-    button.sync:hover { background: #047857; }
-    button.soc { background: #b45309; }
-    button.soc:hover { background: #92400e; }
     button.sec { background: #475569; }
-    button.sec:hover { background: #334155; }
     .status { font-size: 0.85rem; color: #34d399; margin-left: auto; }
     .ruta { margin-top: 12px; padding: 10px 14px; border-radius: 8px; background: #064e3b; color: #6ee7b7; font-weight: 600; }
     table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 0.9rem; }
@@ -36,8 +32,15 @@
 <body>
   <div class="grid">
     <div class="card full">
-      <h1>Simulador Q-Learning — Respuesta a Incidentes (SOC)</h1>
+      <h1>Simulador Q-Learning — Casos Prácticos</h1>
       <div class="controls">
+        <label>Escenario práctico
+          <select id="escenarioSelect" onchange="cambiarEscenario()">
+            <option value="it_ot">Red IT/OT (Enrutamiento)</option>
+            <option value="soc">Ciberseguridad (Ransomware SOC)</option>
+            <option value="libro">Libro (Figura 11.2)</option>
+          </select>
+        </label>
         <label>Episodios <input type="number" id="episodios" value="200" min="1" max="5000" /></label>
         <label>Alpha <input type="number" id="alpha" value="0.5" step="0.05" min="0.01" max="1" /></label>
         <label>Gamma <input type="number" id="gamma" value="1.0" step="0.05" min="0" max="1" /></label>
@@ -47,16 +50,14 @@
       <div class="btns">
         <button onclick="entrenar()">Entrenar Q-Learning</button>
         <button class="sync" onclick="cargarDatos()">Recargar</button>
-        <button class="soc" onclick="cargarEscenarioSOC()">Cargar Escenario Ransomware SOC</button>
         <button class="sec" onclick="reiniciarQ()">Reiniciar Tabla Q</button>
-        <button class="sec" onclick="restaurarLibro()">Restaurar Libro</button>
         <span id="status" class="status">Iniciando...</span>
       </div>
       <div id="rutaBox" class="ruta">Cargando ruta óptima...</div>
     </div>
 
     <div class="card full">
-      <h2>Gráfico del Entorno SOC y Política Óptima (π*)</h2>
+      <h2>Gráfico del Entorno y Política Óptima (π*)</h2>
       <svg id="grafoSvg" viewBox="0 0 800 300"></svg>
       <div class="legend">
         <span style="color:#34d399; font-weight:bold;">■ Flechas verdes:</span> Mejor acción aprendida (π*) |
@@ -86,46 +87,55 @@
     const statusEl = document.getElementById('status');
 
     const POS = {
-      S0: { x: 100, y: 140 },
-      S1: { x: 320, y: 65 },
-      S2: { x: 320, y: 215 },
-      S3: { x: 560, y: 65 },
-      S4: { x: 700, y: 185 }
+      S0: { x: 100, y: 140 }, S1: { x: 320, y: 65 }, S2: { x: 320, y: 215 },
+      S3: { x: 560, y: 65 },  S4: { x: 700, y: 185 }
     };
 
-    const NOMBRES_SOC = {
-      S0: 'Alerta IDS',
-      S1: 'Análisis',
-      S2: 'Host Aislado',
-      S3: 'Firewall',
-      S4: 'Red Segura'
+    const ETIQUETAS = {
+      libro: { S0: 'Inicio', S1: 'Estado 1', S2: 'Estado 2', S3: 'Estado 3', S4: 'Meta' },
+      soc:   { S0: 'Alerta IDS', S1: 'Análisis', S2: 'Host Aislado', S3: 'Firewall', S4: 'Red Segura' },
+      it_ot: { S0: 'Switch Campo', S1: 'Nodo A (Fibra)', S2: 'Nodo B (Resp.)', S3: 'Firewall', S4: 'Servidor Central' }
     };
 
-    const DATOS_LIBRO = [
-      { estado: 'S0', accion: 'a', sig: 'S1', r: 2 },
-      { estado: 'S0', accion: 'b', sig: 'S2', r: -3 },
-      { estado: 'S1', accion: 'b', sig: 'S3', r: -1 },
-      { estado: 'S2', accion: 'a', sig: 'S1', r: 6 },
-      { estado: 'S2', accion: 'b', sig: 'S4', r: 10 },
-      { estado: 'S3', accion: 'a', sig: 'S1', r: -3 },
-      { estado: 'S3', accion: 'b', sig: 'S4', r: 6 }
-    ];
-
-    const DATOS_SOC = [
-      { estado: 'S0', accion: 'a', sig: 'S1', r: 1 },
-      { estado: 'S0', accion: 'b', sig: 'S2', r: -3 },
-      { estado: 'S1', accion: 'b', sig: 'S3', r: -8 },
-      { estado: 'S2', accion: 'a', sig: 'S1', r: 2 },
-      { estado: 'S2', accion: 'b', sig: 'S4', r: 15 },
-      { estado: 'S3', accion: 'a', sig: 'S1', r: -5 },
-      { estado: 'S3', accion: 'b', sig: 'S4', r: 6 }
-    ];
+    const PRESETS = {
+      libro: [
+        { estado: 'S0', accion: 'a', sig: 'S1', r: 2 },
+        { estado: 'S0', accion: 'b', sig: 'S2', r: -3 },
+        { estado: 'S1', accion: 'b', sig: 'S3', r: -1 },
+        { estado: 'S2', accion: 'a', sig: 'S1', r: 6 },
+        { estado: 'S2', accion: 'b', sig: 'S4', r: 10 },
+        { estado: 'S3', accion: 'a', sig: 'S1', r: -3 },
+        { estado: 'S3', accion: 'b', sig: 'S4', r: 6 }
+      ],
+      soc: [
+        { estado: 'S0', accion: 'a', sig: 'S1', r: 1 },
+        { estado: 'S0', accion: 'b', sig: 'S2', r: -3 },
+        { estado: 'S1', accion: 'b', sig: 'S3', r: -8 },
+        { estado: 'S2', accion: 'a', sig: 'S1', r: 2 },
+        { estado: 'S2', accion: 'b', sig: 'S4', r: 15 },
+        { estado: 'S3', accion: 'a', sig: 'S1', r: -5 },
+        { estado: 'S3', accion: 'b', sig: 'S4', r: 6 }
+      ],
+      it_ot: [
+        { estado: 'S0', accion: 'a', sig: 'S1', r: -1 },
+        { estado: 'S0', accion: 'b', sig: 'S2', r: -4 },
+        { estado: 'S1', accion: 'b', sig: 'S3', r: -2 },
+        { estado: 'S2', accion: 'a', sig: 'S1', r: -2 },
+        { estado: 'S2', accion: 'b', sig: 'S4', r: -5 },
+        { estado: 'S3', accion: 'a', sig: 'S1', r: -5 },
+        { estado: 'S3', accion: 'b', sig: 'S4', r: 10 }
+      ]
+    };
 
     let modoLocal = false;
     let estadoLocal = {
-      entorno: DATOS_SOC.map(x => ({ ...x })),
-      q_table: DATOS_SOC.map(x => ({ estado: x.estado, accion: x.accion, valor_q: 0 }))
+      entorno: PRESETS.it_ot.map(x => ({ ...x })),
+      q_table: PRESETS.it_ot.map(x => ({ estado: x.estado, accion: x.accion, valor_q: 0 }))
     };
+
+    function getNombres() {
+      return ETIQUETAS[document.getElementById('escenarioSelect').value] || ETIQUETAS.libro;
+    }
 
     function setStatus(msg, esError = false) {
       statusEl.style.color = esError ? '#f87171' : '#34d399';
@@ -172,12 +182,13 @@
     }
 
     function renderTodo(data) {
+      const nombres = getNombres();
       const tbodyE = document.getElementById('tablaEntorno');
       tbodyE.innerHTML = '';
       data.entorno.forEach(item => {
         const tr = document.createElement('tr');
         tr.innerHTML = `
-          <td><b>${item.estado}</b> <span style="color:#94a3b8;font-size:0.8rem">(${NOMBRES_SOC[item.estado] || ''})</span></td>
+          <td><b>${item.estado}</b> <span style="color:#94a3b8;font-size:0.8rem">(${nombres[item.estado] || ''})</span></td>
           <td>${item.accion}</td>
           <td>
             <select onchange="guardarCambio('${item.estado}','${item.accion}',this.value,this.parentElement.nextElementSibling.querySelector('input').value)">
@@ -211,23 +222,21 @@
         tbodyQ.appendChild(tr);
       });
 
-      // Ruta óptima
       const trans = {};
       data.entorno.forEach(e => { trans[`${e.estado}_${e.accion}`] = e; });
-      let est = 'S0', ruta = [`S0 (${NOMBRES_SOC.S0})`], total = 0, vis = new Set();
+      let est = 'S0', ruta = [`S0 (${nombres.S0})`], total = 0, vis = new Set();
       while (est !== 'S4' && politica[est] && !vis.has(est)) {
         vis.add(est);
         const paso = trans[`${est}_${politica[est]}`];
         if (!paso) break;
         total += paso.r;
-        ruta.push(`--(${paso.accion}, r=${paso.r})--> ${paso.sig} (${NOMBRES_SOC[paso.sig] || ''})`);
+        ruta.push(`--(${paso.accion}, r=${paso.r})--> ${paso.sig} (${nombres[paso.sig] || ''})`);
         est = paso.sig;
       }
       document.getElementById('rutaBox').textContent = est === 'S4'
         ? `Ruta óptima actual (π*): ${ruta.join(' ')} | Recompensa total: ${total}`
         : `Ruta actual (sin llegar a S4): ${ruta.join(' ')}`;
 
-      // Grafo SVG con etiquetas SOC
       let html = `<defs>
         <marker id="ag" viewBox="0 0 10 10" refX="26" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/></marker>
         <marker id="av" viewBox="0 0 10 10" refX="26" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399"/></marker>
@@ -254,7 +263,7 @@
         const fill = n === 'S4' ? '#065f46' : (n === 'S0' ? '#0369a1' : '#1e293b');
         html += `<circle cx="${p.x}" cy="${p.y}" r="24" fill="${fill}" stroke="${n==='S4'?'#34d399':'#38bdf8'}" stroke-width="2.5"/>`;
         html += `<text x="${p.x}" y="${p.y+5}" text-anchor="middle" fill="#f8fafc" font-size="14" font-weight="bold">${n}</text>`;
-        html += `<text x="${p.x}" y="${p.y+40}" text-anchor="middle" fill="#94a3b8" font-size="11" font-weight="600">${NOMBRES_SOC[n]}</text>`;
+        html += `<text x="${p.x}" y="${p.y+40}" text-anchor="middle" fill="#94a3b8" font-size="11" font-weight="600">${nombres[n]}</text>`;
       });
 
       document.getElementById('grafoSvg').innerHTML = html;
@@ -271,6 +280,21 @@
         renderTodo(estadoLocal);
         setStatus('Modo Web (GitHub Pages / sin PostgreSQL)');
       }
+    }
+
+    async function cambiarEscenario() {
+      const nombre = document.getElementById('escenarioSelect').value;
+      if (modoLocal) {
+        estadoLocal.entorno = PRESETS[nombre].map(x => ({ ...x }));
+        estadoLocal.q_table = PRESETS[nombre].map(x => ({ estado: x.estado, accion: x.accion, valor_q: 0 }));
+        renderTodo(estadoLocal);
+        setStatus(`Escenario '${nombre}' cargado (Modo Web)`);
+        return;
+      }
+      try {
+        renderTodo(await api(`/api/escenario/${nombre}`, 'POST'));
+        setStatus(`Escenario '${nombre}' guardado en PostgreSQL`);
+      } catch (err) { setStatus('Error: ' + err.message, true); }
     }
 
     async function guardarCambio(estado, accion, estado_siguiente, recompensa) {
@@ -316,43 +340,6 @@
       try {
         renderTodo(await api('/api/reiniciar', 'POST', { q_init: q0 }));
         setStatus('Tabla Q reiniciada en PostgreSQL');
-      } catch (err) { setStatus('Error: ' + err.message, true); }
-    }
-
-    async function cargarEscenarioSOC() {
-      if (modoLocal) {
-        estadoLocal.entorno = DATOS_SOC.map(x => ({ ...x }));
-        estadoLocal.q_table = DATOS_SOC.map(x => ({ estado: x.estado, accion: x.accion, valor_q: 0 }));
-        renderTodo(estadoLocal);
-        setStatus('Escenario Ransomware SOC cargado (Modo Web)');
-        return;
-      }
-      try {
-        setStatus('Cargando escenario SOC en PostgreSQL...');
-        for (const item of DATOS_SOC) {
-          await api('/api/entorno', 'POST', {
-            estado: item.estado,
-            accion: item.accion,
-            estado_siguiente: item.sig,
-            recompensa: item.r
-          });
-        }
-        renderTodo(await api('/api/reiniciar', 'POST', { q_init: 0 }));
-        setStatus('Escenario Ransomware SOC guardado en PostgreSQL');
-      } catch (err) { setStatus('Error: ' + err.message, true); }
-    }
-
-    async function restaurarLibro() {
-      if (modoLocal) {
-        estadoLocal.entorno = DATOS_LIBRO.map(x => ({ ...x }));
-        estadoLocal.q_table = DATOS_LIBRO.map(x => ({ estado: x.estado, accion: x.accion, valor_q: 0 }));
-        renderTodo(estadoLocal);
-        setStatus('Datos del libro restaurados (Modo Web)');
-        return;
-      }
-      try {
-        renderTodo(await api('/api/restaurar', 'POST'));
-        setStatus('Datos del libro restaurados en PostgreSQL');
       } catch (err) { setStatus('Error: ' + err.message, true); }
     }
 

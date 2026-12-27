@@ -6,7 +6,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-app = FastAPI(title="API Q-Learning + PostgreSQL")
+app = FastAPI(title="API Q-Learning Casos Prácticos + PostgreSQL")
 
 PG_HOST = "localhost"
 PG_PORT = 5432
@@ -16,15 +16,35 @@ PG_PASSWORD = os.getenv("PGPASSWORD", "TU_CONTRASEÑA")
 
 HTML_PATH = Path(__file__).parent / "index.html"
 
-DATOS_LIBRO = [
-    ("S0", "a", "S1", 2.0),
-    ("S0", "b", "S2", -3.0),
-    ("S1", "b", "S3", -1.0),
-    ("S2", "a", "S1", 6.0),
-    ("S2", "b", "S4", 10.0),
-    ("S3", "a", "S1", -3.0),
-    ("S3", "b", "S4", 6.0),
-]
+ESCENARIOS = {
+    "libro": [
+        ("S0", "a", "S1", 2.0),
+        ("S0", "b", "S2", -3.0),
+        ("S1", "b", "S3", -1.0),
+        ("S2", "a", "S1", 6.0),
+        ("S2", "b", "S4", 10.0),
+        ("S3", "a", "S1", -3.0),
+        ("S3", "b", "S4", 6.0),
+    ],
+    "soc": [
+        ("S0", "a", "S1", 1.0),
+        ("S0", "b", "S2", -3.0),
+        ("S1", "b", "S3", -8.0),
+        ("S2", "a", "S1", 2.0),
+        ("S2", "b", "S4", 15.0),
+        ("S3", "a", "S1", -5.0),
+        ("S3", "b", "S4", 6.0),
+    ],
+    "it_ot": [
+        ("S0", "a", "S1", -1.0),
+        ("S0", "b", "S2", -4.0),
+        ("S1", "b", "S3", -2.0),
+        ("S2", "a", "S1", -2.0),
+        ("S2", "b", "S4", -5.0),
+        ("S3", "a", "S1", -5.0),
+        ("S3", "b", "S4", 10.0),
+    ],
+}
 
 
 def conectar():
@@ -50,7 +70,7 @@ class CambioEntorno(BaseModel):
 
 
 class ParamsEntrenar(BaseModel):
-    episodios: int = Field(default=100, ge=1, le=5000)
+    episodios: int = Field(default=200, ge=1, le=5000)
     alpha: float = Field(default=0.5, gt=0.0, le=1.0)
     gamma: float = Field(default=1.0, ge=0.0, le=1.0)
     epsilon: float = Field(default=0.3, ge=0.0, le=1.0)
@@ -166,12 +186,14 @@ def reiniciar(p: ParamsReiniciar):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.post("/api/restaurar")
-def restaurar():
+@app.post("/api/escenario/{nombre}")
+def cargar_escenario(nombre: str):
+    if nombre not in ESCENARIOS:
+        raise HTTPException(status_code=404, detail="Escenario no válido")
     try:
         with conectar() as conn:
             with conn.cursor() as cur:
-                for estado, accion, sig, r in DATOS_LIBRO:
+                for estado, accion, sig, r in ESCENARIOS[nombre]:
                     cur.execute(
                         """
                         UPDATE entorno

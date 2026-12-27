@@ -3,17 +3,23 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-st.set_page_config(page_title="Q-Learning Streamlit + PostgreSQL", layout="wide")
+st.set_page_config(page_title="Q-Learning Casos Prácticos + PostgreSQL", layout="wide")
 API_URL = "http://127.0.0.1:8000"
 
+ETIQUETAS = {
+    "it_ot": {"S0": "Switch Campo", "S1": "Nodo A (Fibra)", "S2": "Nodo B (Resp.)", "S3": "Firewall", "S4": "Servidor Central"},
+    "soc": {"S0": "Alerta IDS", "S1": "Análisis", "S2": "Host Aislado", "S3": "Firewall", "S4": "Red Segura"},
+    "libro": {"S0": "Inicio", "S1": "Estado 1", "S2": "Estado 2", "S3": "Estado 3", "S4": "Meta"},
+}
 
-def generar_svg(df_entorno: pd.DataFrame, df_q: pd.DataFrame) -> str:
+
+def generar_svg(df_entorno: pd.DataFrame, df_q: pd.DataFrame, nombres: dict) -> str:
     pos = {"S0": (100, 140), "S1": (320, 65), "S2": (320, 215), "S3": (560, 65), "S4": (700, 185)}
     q_map = {(r["estado"], r["accion"]): r["valor_q"] for _, r in df_q.iterrows()}
     mejores = df_q.groupby("estado")["valor_q"].max().to_dict()
 
     svg = [
-        '<svg viewBox="0 0 800 280" style="width:100%; height:290px; background:#0b1120; border-radius:10px; border:1px solid #334155; font-family:Segoe UI,sans-serif;">',
+        '<svg viewBox="0 0 800 300" style="width:100%; height:305px; background:#0b1120; border-radius:10px; border:1px solid #334155; font-family:Segoe UI,sans-serif;">',
         '<defs>',
         '<marker id="ag" viewBox="0 0 10 10" refX="26" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/></marker>',
         '<marker id="av" viewBox="0 0 10 10" refX="26" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399"/></marker>',
@@ -43,16 +49,28 @@ def generar_svg(df_entorno: pd.DataFrame, df_q: pd.DataFrame) -> str:
         fill = "#065f46" if n == "S4" else ("#0369a1" if n == "S0" else "#1e293b")
         svg.append(f'<circle cx="{x}" cy="{y}" r="24" fill="{fill}" stroke="{"#34d399" if n=="S4" else "#38bdf8"}" stroke-width="2.5"/>')
         svg.append(f'<text x="{x}" y="{y+5}" text-anchor="middle" fill="#f8fafc" font-size="14" font-weight="bold">{n}</text>')
+        svg.append(f'<text x="{x}" y="{y+40}" text-anchor="middle" fill="#94a3b8" font-size="11" font-weight="600">{nombres.get(n, "")}</text>')
 
     svg.append("</svg>")
     return "".join(svg)
 
 
-st.title("Frontend Streamlit — Conectado al Backend FastAPI y PostgreSQL")
+st.title("Q-Learning — Casos Prácticos (Streamlit + PostgreSQL)")
 
 with st.sidebar:
+    st.header("Escenario Práctico")
+    escenario = st.selectbox(
+        "Seleccionar caso",
+        options=["it_ot", "soc", "libro"],
+        format_func=lambda x: {"it_ot": "Red IT/OT (Enrutamiento)", "soc": "Ciberseguridad (Ransomware SOC)", "libro": "Libro (Figura 11.2)"}[x],
+    )
+    if st.button("Cargar Escenario en PostgreSQL", use_container_width=True):
+        requests.post(f"{API_URL}/api/escenario/{escenario}").raise_for_status()
+        st.rerun()
+
+    st.divider()
     st.header("Hiperparámetros")
-    episodios = st.number_input("Episodios", 1, 5000, 100, 10)
+    episodios = st.number_input("Episodios", 1, 5000, 200, 10)
     alpha = st.slider("Alpha", 0.05, 1.0, 0.5, 0.05)
     gamma = st.slider("Gamma", 0.0, 1.0, 1.0, 0.05)
     epsilon = st.slider("Epsilon", 0.0, 1.0, 0.3, 0.05)
@@ -65,9 +83,6 @@ with st.sidebar:
     if st.button("Reiniciar Tabla Q", use_container_width=True):
         requests.post(f"{API_URL}/api/reiniciar", json={"q_init": float(q_init)}).raise_for_status()
         st.rerun()
-    if st.button("Restaurar Datos del Libro", use_container_width=True):
-        requests.post(f"{API_URL}/api/restaurar").raise_for_status()
-        st.rerun()
     if st.button("Recargar desde PostgreSQL", use_container_width=True):
         st.rerun()
 
@@ -77,7 +92,7 @@ try:
     df_q = pd.DataFrame(data["q_table"])
 
     st.subheader("Gráfico del Entorno y Política Óptima (π*)")
-    components.html(generar_svg(df_entorno, df_q), height=305)
+    components.html(generar_svg(df_entorno, df_q, ETIQUETAS[escenario]), height=315)
 
     col1, col2 = st.columns(2)
     with col1:
